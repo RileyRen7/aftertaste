@@ -410,12 +410,6 @@ function recipeText(r){
 function sharedPage(r){
  return '<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>'+e(r.name)+'</title><body style="max-width:640px;margin:24px auto;padding:18px;background:#fffaf0;color:#3e3027;font:18px/1.7 system-ui"><b style="color:#b3422b">Aftertaste · 余味</b><article style="white-space:pre-wrap;overflow-wrap:anywhere">'+e(recipeText(r))+'</article>'+r.images.map(s=>'<img style="width:100%;margin-top:16px" alt="菜谱" src="'+safe(s)+'">').join('')+'</body></html>'
 }
-let sharing
-function sharePanel(i,j){
- sharing=groupRecipes()[i].versions[j]
- $('dlg').innerHTML='<h2>共享菜谱</h2><b>'+e(sharing.name)+'</b><p>只分享这一版的菜名、食材、做法和 '+sharing.images.length+' 张菜谱图片。对方收到的是副本。</p>'+btn('分享给家人','sendRecipe()','cta wide')+(sharing.steps||sharing.ingredients?btn('复制菜谱文字','copyRecipe()','link wide'):'')+btn('保存完整图文文件','downloadRecipe()','link wide')+'<small id=shareStatus role=status></small>'+btn('关闭',"document.querySelector('dialog').close()",'wide')
- $('dlg').showModal()
-}
 async function copyRecipe(){
  const text=recipeText(sharing)
  try{await navigator.clipboard.writeText(text);$('shareStatus').textContent='已复制文字，可粘贴到微信。'}catch{prompt('长按复制菜谱',text)}
@@ -427,16 +421,114 @@ function downloadRecipe(){
  setTimeout(()=>URL.revokeObjectURL(a.href),60000)
  $('shareStatus').textContent='将下载的 HTML 文件发给家人，用浏览器即可打开。'
 }
-async function sendRecipe(){
- const r=sharing,data={title:r.name,text:recipeText(r)}
+let sharing,shareSeq=0,imagesOut=[],activeImage=0
+function sharePanel(i,j){
+ sharing=groupRecipes()[i].versions[j]
+ const r=sharing
+ const dish=state.meals.flatMap(m=>m.dishes.filter(d=>d.pic&&relatedRecipe(m,d)===r))[0]
+ const dlg=$('dlg')
+ dlg.innerHTML='<div class=row><h2>共享菜谱</h2>'+btn('关闭',"document.querySelector('dialog').close()",'link')+'</div><small>仅分享预览中的图片，不含日记和评分。长图过长时会分页。</small>'+
+ '<div class=rail id=imageModes>'+btn('菜谱长图','makePreview(false)','on')+(r.images.length?btn('菜谱原图','makePreview(true)'):'')+'</div>'+
+ (dish?'<label id=coverOption><input id=coverCheck type=checkbox style="display:inline;width:auto;margin-right:6px" onchange="makePreview(false)">加入这道菜的实拍照片</label>':'')+
+ '<div id=sharePreview style="max-height:37dvh;overflow:auto;background:#efe6d6;border-radius:7px"></div><div id=pager></div><div><small id=shareStatus role=status></small></div>'+
+ '<div class=rail id=sendActions>'+btn('分享图片','sendRecipe()')+btn('保存图片','saveImage()')+'</div>'+
+ (r.steps||r.ingredients?btn('复制文字','copyRecipe()','link wide'):'')+btn('保存完整图文文件','downloadRecipe()','link wide')
+ dlg.coverPhoto=dish?.pic
+ dlg.showModal();dlg.scrollTop=0
+ makePreview(false)
+}
+function showSheet(n){
+ activeImage=n
+ const img=document.createElement('img')
+ img.alt='菜谱预览 '+(n+1);img.src=imagesOut[n];img.style='display:block;width:100%;height:auto'
+ $('sharePreview').replaceChildren(img);$('sharePreview').scrollTop=0
+ $('pager').innerHTML=imagesOut.length>1?'<div class=row>'+(n?btn('上一张','showSheet('+(n-1)+')','link'):'<span></span>')+'<small>'+(n+1)+' / '+imagesOut.length+'</small>'+(n+1<imagesOut.length?btn('下一张','showSheet('+(n+1)+')','link'):'<span></span>')+'</div>':''
+ $('shareStatus').textContent='分享或保存当前这张，也可长按图片。'
+ $('sendActions').style.display=''
+}
+async function makePreview(original){
+ const id=++shareSeq
+ imagesOut=[];$('pager').innerHTML='';$('sendActions').style.display='none'
+ $('sharePreview').textContent='';$('shareStatus').textContent='正在制作菜谱…'
+ if($('coverOption'))$('coverOption').hidden=original
+ Array.from($('imageModes').children).forEach((b,n)=>b.classList.toggle('on',n===Number(original)))
  try{
-  if(!navigator.share)throw Error()
-  if(r.images.length){
-   data.files=r.images.map((src,i)=>new File([Uint8Array.from(atob(safe(src).split(',')[1]),c=>c.charCodeAt(0))],'recipe-'+(i+1)+'.jpg',{type:'image/jpeg'}))
-   if(!navigator.canShare?.(data))throw Error()
+ const result=original?sharing.images.filter(safe):await drawRecipe(sharing,$('coverCheck')?.checked?$('dlg').coverPhoto:null)
+ if(id!==shareSeq||!$('dlg').open)return
+ if(!result.length)throw Error()
+ imagesOut=result;showSheet(0)
+ }catch{if(id===shareSeq)$('shareStatus').textContent='无法生成预览，请尝试原图或保存完整图文文件。'}
+}
+async function drawRecipe(r,cover){
+ const c=document.createElement('canvas'),g=c.getContext('2d'),out=[]
+ const ink='#422f24',red='#ac422c',paper='#fff9e9',serif='STKaiti,KaiTi,serif'
+ const width=960,limit=3450
+ c.width=width;c.height=limit+150
+ let y
+ function header(){
+  g.fillStyle=paper;g.fillRect(0,0,width,c.height)
+  g.fillStyle='#92642813'
+  for(let i=0;i<c.height;i+=42)g.fillRect(0,i,width,1)
+  for(let i=0;i<width;i+=42)g.fillRect(i,0,1,c.height)
+  g.fillStyle=red;g.font='italic bold 55px Georgia,serif';g.fillText('Aftertaste.',66,99)
+  g.save();g.translate(810,52);g.rotate(-.08);g.strokeStyle=red;g.lineWidth=3;g.strokeRect(0,0,88,54);g.font='bold 33px '+serif;g.fillText('余味',11,39);g.restore()
+  g.fillStyle='#ceae86';g.fillRect(66,138,828,2);y=160
+ }
+ function flush(){
+  if(out.length>=30)throw Error()
+  g.fillStyle=red;g.font='32px '+serif;g.fillText('一餐一忆，一味一生',66,y+71)
+  g.font='italic 30px Georgia,serif';g.fillText(String(out.length+1).padStart(2,'0'),840,y+71)
+  const page=document.createElement('canvas');page.width=width;page.height=y+116
+  page.getContext('2d').drawImage(c,0,0)
+  const src=page.toDataURL('image/jpeg',.93)
+  if(!src.startsWith('data:image/jpeg;'))throw Error()
+  out.push(src);page.width=page.height=1
+ }
+ function space(h){if(y+h>limit){flush();header()}}
+ function write(text,font,h,color){
+  function line(v){space(h);g.font=font;g.fillStyle=color;g.fillText(v,66,y+h*.77,828);y+=h}
+  for(const p of text.replaceAll('\r','').split('\n')){
+   let v='';g.font=font
+   for(const x of p){if(v&&g.measureText(v+x).width>828){line(v);v=''}v+=x}
+   line(v)
   }
-  await navigator.share(data)
- }catch(err){if(err.name!=='AbortError')$('shareStatus').textContent='当前浏览器无法直接分享，请保存完整图文文件后转发。'}
+ }
+ async function picture(src){
+  const img=new Image()
+  await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=src})
+  const scale=Math.min(800/img.naturalWidth,2900/img.naturalHeight)
+  const w=Math.round(img.naturalWidth*scale),h=Math.round(img.naturalHeight*scale),x=(width-w)/2
+  space(h+104);y+=45
+  g.save();g.shadowColor='#6f4b3238';g.shadowBlur=14;g.shadowOffsetY=5;g.fillStyle='#fff';g.fillRect(x-14,y-20,w+28,h+38);g.restore()
+  g.drawImage(img,x,y,w,h)
+  g.save();g.translate(480,y-23);g.rotate(-.06);g.fillStyle='#ffe3ccbb';g.fillRect(-104,-20,208,40)
+  g.fillStyle='#ba483b50'
+  for(let i=-104;i<104;i+=26)g.fillRect(i,-20,13,40)
+  for(let i=-20;i<20;i+=26)g.fillRect(-104,i,208,13)
+  g.restore();y+=h+50
+ }
+ header();write(r.name,'bold 58px '+serif,86,ink)
+ if(cover)await picture(cover)
+ for(const [title,value] of [['食材与用量',r.ingredients],['做法与小窍门',r.steps]]){
+  if(!value)continue
+  space(163);y+=26;write(title,'bold 39px '+serif,70,red);write(value,'36px sans-serif',58,ink)
+ }
+ for(const src of r.images)await picture(src)
+ flush();c.width=c.height=1;return out
+}
+function saveImage(){
+ const a=document.createElement('a');a.href=imagesOut[activeImage];a.download='余味菜谱-'+sharing.name+'-'+(activeImage+1)+'.jpg'
+ document.body.append(a);a.click();a.remove()
+ $('shareStatus').textContent='请查看下载文件，或长按预览图保存到相册。'
+}
+async function sendRecipe(){
+ try{
+ const src=imagesOut[activeImage]
+ const file=new File([Uint8Array.from(atob(src.split(',')[1]),c=>c.charCodeAt(0))],'Aftertaste-'+(activeImage+1)+'.jpg',{type:'image/jpeg'})
+ const data={files:[file]}
+ if(!navigator.share||navigator.canShare&&!navigator.canShare(data))throw Error()
+ await navigator.share(data)
+ }catch(err){if(err.name!=='AbortError')$('shareStatus').textContent='浏览器无法直接分享，请长按保存图片，再从微信发送。'}
 }
 </script></html>
 <style>.pic:not(.thumb){aspect-ratio:1}.grid .pic:not(.thumb){aspect-ratio:1}.paper.tape{transform:rotate(-.6deg)}</style>
