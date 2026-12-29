@@ -173,7 +173,7 @@ function all(){
 }
 function pic(m,c=''){let url=safe(m.pic||m.dishes?.find(d=>d.pic)?.pic)
  return url?'<span class="pic '+c+'" style="background-image:url('+url+')"></span>':'<span class="pic empty '+c+'">家味</span>'}
-function card(m,i){return btn(pic(m)+'<div class=cap><div class=row><small>'+e(m.date)+' · '+e([...new Set(m.dishes.map(d=>state.people[d.p]))].join('、'))+'</small><span class=stamp>家常</span></div><h3>'+e(m.dishes.map(d=>d.n).join('、'))+'</h3>'+e(m.note)+'</div>','detail('+i+')','paper '+(!i?'tape':''))}
+function card(m,i){return btn(pic(m)+'<div class=cap><div class=row><small>'+e(m.date)+' · '+e([...new Set(m.dishes.map(d=>state.people[d.p]))].join('、'))+'</small><span class=stamp>家常</span></div><h3>'+e(m.dishes.map(d=>d.n).join('、'))+'</h3>'+e(m.note)+'</div>','detail('+i+')','paper tape')}
 function historyDish(i){let d=all()[i];$('app').innerHTML=btn('返回手帐','go(0)','link')+'<h2>'+e(state.people[d.m.p]+'的'+d.n)+'</h2>'+state.meals.map((m,j)=>m.dishes.some(x=>x.p===d.m.p&&x.n===d.n)?card(m,j):'').join('');scrollTo(0,0)}
 function detail(i){let m=state.meals[i];$('app').innerHTML=(tab===1?btn('返回厨房','backBoard()','link'):btn('返回手帐','go(0)','link'))+card(m,i)+m.dishes.map(d=>'<h3>'+e(d.n)+' · '+e(state.people[d.p])+'</h3>'+(d.pic?'<img class=listpic src="'+safe(d.pic)+'">':'')).join('')+btn('删除这条记录','removeMeal('+i+')','link wide');scrollTo(0,0)}
 function removeMeal(i){if(confirm('从手帐中移除这顿饭？')){state.meals.splice(i,1);save();go(0)}}
