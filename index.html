@@ -196,7 +196,7 @@ function pic(m,c=''){let url=safe(m.pic||m.dishes?.find(d=>d.pic)?.pic)
  return url?'<span class="pic '+c+'" style="background-image:url('+url+')"></span>':'<span class="pic empty '+c+'">家味</span>'}
 function card(m,i){return btn(pic(m)+'<div class=cap><div class=row><small>'+e(m.date)+' · '+e([...new Set(m.dishes.map(d=>state.people[d.p]))].join('、'))+'</small><span class=stamp>家常</span></div><h3>'+e(m.dishes.map(d=>d.n).join('、'))+'</h3>'+e(m.note)+'</div>','detail('+i+')','paper tape')}
 function historyDish(i){let d=all()[i];$('app').innerHTML=btn('返回手帐','go(0)','link')+'<h2>'+e(state.people[d.m.p]+'的'+d.n)+'</h2>'+state.meals.map((m,j)=>m.dishes.some(x=>x.p===d.m.p&&x.n===d.n)?card(m,j):'').join('');scrollTo(0,0)}
-function detail(i){let m=state.meals[i];$('app').innerHTML=(tab===1?btn('返回厨房','backBoard()','link'):btn('返回手帐','go(0)','link'))+card(m,i)+m.dishes.map(d=>'<h3>'+e(d.n)+' · '+e(state.people[d.p])+'</h3>'+(d.pic?'<img class=listpic src="'+safe(d.pic)+'">':'')).join('')+btn('删除这条记录','removeMeal('+i+')','link wide');scrollTo(0,0)}
+function detail(i){let m=state.meals[i];$('app').innerHTML=(tab===1?btn('返回厨房','backBoard()','link'):btn('返回手帐','go(0)','link'))+btn('编辑这顿饭','editMeal('+i+')','cta wide')+card(m,i)+m.dishes.map(d=>'<h3>'+e(d.n)+' · '+e(state.people[d.p])+'</h3>'+(d.pic?'<img class=listpic src="'+safe(d.pic)+'">':'')).join('')+btn('删除这条记录','removeMeal('+i+')','link wide');scrollTo(0,0)}
 function removeMeal(i){if(confirm('从手帐中移除这顿饭？')){state.meals.splice(i,1);save();go(0)}}
 function upload(label){return '<label>'+label+'<input type=file accept="image/*" onchange="if(this.files[0])this.nextElementSibling.src=URL.createObjectURL(this.files[0])"><img class=preview></label>'}
 function opts(p=k){return state.people.map((n,i)=>'<option value="'+i+'" '+(i===p?'selected':'')+'>'+e(n)+'</option>').join('')}
@@ -285,7 +285,7 @@ function previewFiles(input){
  }
 }
 async function recipeFrom(row,d,date){
- const ingredients=row.querySelector('.ingredients').value.trim(),images=[]
+ const ingredients=row.querySelector('.ingredients').value.trim(),images=(row.savedImages||[]).filter(Boolean)
  let steps=row.querySelector('.steps').value.trim()
  for(const f of row.querySelector('.attachments').files){
   if(/\.txt$/i.test(f.name)){
@@ -301,21 +301,27 @@ async function recipeFrom(row,d,date){
 }
 async function record(ev){
  ev.preventDefault()
+ const {index,origin}=ev.target.dataset,editing=index!==undefined,replace=new Set()
  const rows=[...$('rows').children], dishes=rows.map(x=>({p:+x.querySelector('select').value,category:x.querySelector('.category').value,n:x.querySelector('input').value.trim()}))
  if(dishes.some(d=>!d.n)||new Set(dishes.map(d=>d.p+':'+d.n)).size!==dishes.length)return alert('请检查菜名是否为空或重复')
  await busy(async()=>{
-  const m={date:$('day').value,note:$('note').value,dishes,pic:await photo(document.querySelector('form input[type=file]').files[0])},added=[]
+  const m={date:$('day').value,note:$('note').value,dishes,pic:await currentPhoto(ev.target.querySelector('[type=file]'))},added=[]
   try{
    for(const [i,row] of rows.entries()){
     const d=dishes[i]
-    d.pic=await photo(row.querySelector('[type=file]').files[0])
+    d.pic=await currentPhoto(row.querySelector('[type=file]'))
     const recipe=await recipeFrom(row,d,m.date)
-    if(recipe)added.push(recipe)
+    if(row.original){
+     if(!recipe&&!confirm('这份菜谱已清空，保存时从我的菜谱中删除？')){$('sync').textContent='';return}
+     replace.add(row.original)
+    }
+    if(recipe){d.recipeId=recipe.id=row.original?.id||crypto.randomUUID();added.push(recipe)}
    }
   }catch(err){$('sync').textContent=err.name==='Error'?err.message:'照片读取失败，请换一张图片重试';return}
   const prev=state
-  state={...state,meals:[m,...state.meals].sort((a,b)=>b.date.localeCompare(a.date)),recipes:[...added,...(state.recipes||[])]}
+  state={...state,meals:(editing?state.meals.map((x,j)=>j===+index?m:x):[m,...state.meals]).sort((a,b)=>b.date.localeCompare(a.date)),recipes:[...added,...(state.recipes||[]).filter(r=>!replace.has(r))]}
   try{await save()}catch{state=prev;$('sync').textContent='未能保存，请检查本机存储空间后重试';return}
+  if(editing){tab=+origin;detail(state.meals.indexOf(m));return}
   mode=0;k=dishes.every(d=>d.p===dishes[0].p)?dishes[0].p:-1;go(3);start(m)
   if(added.length){$('sync').textContent='已收录 '+added.length+' 份菜谱，可在「我的」查看';setTimeout(()=>{if($('sync').textContent.startsWith('已收录'))$('sync').textContent=''},3000)}
  })
@@ -340,8 +346,97 @@ function archive(){
 }
 function readRecipe(i){
  const {name,author,versions}=groupRecipes()[i]
- $('app').innerHTML=btn('返回我的','go(4)','link')+'<h2>'+e(name)+'</h2><small>'+e(author)+'</small>'+versions.map((r,j)=>'<section class="paper cover tape"><small>'+e(r.date)+'</small>'+[['食材与用量',r.ingredients],['做法与小窍门',r.steps]].map(([label,v])=>v?'<h3>'+label+'</h3><p style="white-space:pre-wrap">'+e(v)+'</p>':'').join('')+r.images.map(src=>'<img class=listpic alt="菜谱照片" src="'+safe(src)+'">').join('')+'</section>').join('')
+ $('app').innerHTML=btn('返回我的','go(4)','link')+'<h2>'+e(name)+'</h2><small>'+e(author)+'</small>'+versions.map((r,j)=>'<section class="paper cover tape"><small>'+e(r.date)+'</small>'+[['食材与用量',r.ingredients],['做法与小窍门',r.steps]].map(([label,v])=>v?'<h3>'+label+'</h3><p style="white-space:pre-wrap">'+e(v)+'</p>':'').join('')+r.images.map(src=>'<img class=listpic alt="菜谱照片" src="'+safe(src)+'">').join('')+btn('共享菜谱','sharePanel('+i+','+j+')','cta wide')+'</section>').join('')
  scrollTo(0,0)
+}
+
+function relatedRecipe(meal,d){
+ const recipes=state.recipes||[]
+ if(d.recipeId)return recipes.find(r=>r.id===d.recipeId)
+ const matches=recipes.filter(r=>!r.id&&r.p===d.p&&r.name===d.n&&r.date===meal.date)
+ const same=state.meals.filter(m=>m.date===meal.date&&m.dishes.some(x=>x.n===d.n&&x.p===d.p))
+ return matches.length===1&&same.length===1?matches[0]:null
+}
+function keepPhoto(input,url){
+ if(!safe(url))return
+ input.kept=url
+ const img=input.nextElementSibling
+ img.src=url
+ const remove=document.createElement('button')
+ remove.type='button';remove.className='link';remove.textContent='移除照片'
+ remove.onclick=()=>{input.kept='';input.value='';img.removeAttribute('src');remove.remove()}
+ img.after(remove)
+}
+async function currentPhoto(input){
+ return input.files[0]?photo(input.files[0]):input.kept||''
+}
+function editMeal(i){
+ const m=state.meals[i],origin=tab
+ go(2)
+ const form=$('rows').closest('form')
+ form.dataset.index=i;form.dataset.origin=origin
+ $('app').querySelector('h2').textContent='编辑这顿饭'
+ form.querySelector('.cta').textContent='保存修改'
+ form.insertAdjacentHTML('afterend',btn('取消编辑','tab='+origin+';detail('+i+')','link wide'))
+ $('day').value=m.date;$('note').value=m.note||''
+ keepPhoto(form.querySelector('[type=file]'),m.pic)
+ m.dishes.forEach((d,j)=>{
+  if(j)addDish()
+  const row=$('rows').children[j]
+  row.querySelector('input').value=d.n
+  row.querySelector('select').value=d.p
+  row.querySelector('.category').value=d.category||''
+  keepPhoto(row.querySelector('[type=file]'),d.pic)
+  const r=relatedRecipe(m,d)
+  if(!r)return
+  row.original=r
+  row.querySelector('.ingredients').value=r.ingredients
+  row.querySelector('.steps').value=r.steps
+  row.querySelector('summary').textContent='编辑这道菜的菜谱'
+  row.savedImages=r.images.slice()
+  const gallery=document.createElement('div')
+  row.querySelector('details').append(gallery)
+  r.images.forEach((src,index)=>{
+   const item=document.createElement('div')
+   item.innerHTML='<img class=preview src="'+safe(src)+'"><br><button type=button class=link>移除这张菜谱照片</button>'
+   item.querySelector('button').onclick=()=>{row.savedImages[index]=null;item.remove()}
+   gallery.append(item)
+  })
+ })
+}
+function recipeText(r){
+ return [r.name,r.ingredients&&'食材与用量\n'+r.ingredients,r.steps&&'做法与小窍门\n'+r.steps].filter(Boolean).join('\n\n')
+}
+function sharedPage(r){
+ return '<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>'+e(r.name)+'</title><body style="max-width:640px;margin:24px auto;padding:18px;background:#fffaf0;color:#3e3027;font:18px/1.7 system-ui"><b style="color:#b3422b">Aftertaste · 余味</b><article style="white-space:pre-wrap;overflow-wrap:anywhere">'+e(recipeText(r))+'</article>'+r.images.map(s=>'<img style="width:100%;margin-top:16px" alt="菜谱" src="'+safe(s)+'">').join('')+'</body></html>'
+}
+let sharing
+function sharePanel(i,j){
+ sharing=groupRecipes()[i].versions[j]
+ $('dlg').innerHTML='<h2>共享菜谱</h2><b>'+e(sharing.name)+'</b><p>只分享这一版的菜名、食材、做法和 '+sharing.images.length+' 张菜谱图片。对方收到的是副本。</p>'+btn('分享给家人','sendRecipe()','cta wide')+(sharing.steps||sharing.ingredients?btn('复制菜谱文字','copyRecipe()','link wide'):'')+btn('保存完整图文文件','downloadRecipe()','link wide')+'<small id=shareStatus role=status></small>'+btn('关闭',"document.querySelector('dialog').close()",'wide')
+ $('dlg').showModal()
+}
+async function copyRecipe(){
+ const text=recipeText(sharing)
+ try{await navigator.clipboard.writeText(text);$('shareStatus').textContent='已复制文字，可粘贴到微信。'}catch{prompt('长按复制菜谱',text)}
+}
+function downloadRecipe(){
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([sharedPage(sharing)],{type:'text/html;charset=utf-8'}))
+ a.download='余味菜谱-'+sharing.name+'.html';document.body.append(a);a.click();a.remove()
+ setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+ $('shareStatus').textContent='将下载的 HTML 文件发给家人，用浏览器即可打开。'
+}
+async function sendRecipe(){
+ const r=sharing,data={title:r.name,text:recipeText(r)}
+ try{
+  if(!navigator.share)throw Error()
+  if(r.images.length){
+   data.files=r.images.map((src,i)=>new File([Uint8Array.from(atob(safe(src).split(',')[1]),c=>c.charCodeAt(0))],'recipe-'+(i+1)+'.jpg',{type:'image/jpeg'}))
+   if(!navigator.canShare?.(data))throw Error()
+  }
+  await navigator.share(data)
+ }catch(err){if(err.name!=='AbortError')$('shareStatus').textContent='当前浏览器无法直接分享，请保存完整图文文件后转发。'}
 }
 </script></html>
 <style>.pic:not(.thumb){aspect-ratio:1}.grid .pic:not(.thumb){aspect-ratio:1}.paper.tape{transform:rotate(-.6deg)}</style>
