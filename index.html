@@ -25,7 +25,7 @@ const safe=v=>typeof v==='string'&&v.startsWith('data:image/jpeg;base64,')&&/^[a
 function save(){
  const snapshot=structuredClone(state)
  $('sync').textContent='正在保存到本机…'
- chain=chain.then(()=>new Promise((ok,fail)=>{
+ chain=chain.catch(()=>{}).then(()=>new Promise((ok,fail)=>{
  const tx=localDB.transaction('journal','readwrite')
  tx.oncomplete=()=>{$('sync').textContent='';ok()}
  tx.onabort=()=>fail(Error('本机保存失败'))
@@ -56,7 +56,7 @@ async function busy(fn){
  try{await fn()}catch{$('sync').textContent='保存失败，请检查网络或换一张照片重试'}finally{root.inert=$('bar').inert=false}
 }
 function finish(){state.meals.sort((a,b)=>b.date.localeCompare(a.date));save();go(0)}
-function profile(){setTimeout(legacy);return '<h2>我的饮食档案</h2><div class=paper>'+state.meals.length+' 顿饭　'+all().length+' 道菜　'+state.people.length+' 位掌勺人</div><small>仅本机保存 · 换浏览器无法同步，清除浏览器数据会丢失</small><div id=legacy></div><h2>我的偏好榜</h2><small>初始分 1500，偏好二选一后更新。点菜名回看历次记录。</small>'+ranks(all())}
+function profile(){setTimeout(legacy);return '<h2>我的饮食档案</h2><div class=paper>'+state.meals.length+' 顿饭　'+all().length+' 道菜　'+state.people.length+' 位掌勺人</div><small>仅本机保存 · 换浏览器无法同步，清除浏览器数据会丢失</small><div id=legacy></div><button class="paper row" onclick="book()"><span class=stamp>食谱</span><b style="flex:1">我的菜谱</b><small>共 '+(state.recipes||[]).length+' 道</small></button><h2>我的偏好榜</h2><small>初始分 1500，偏好二选一后更新。点菜名回看历次记录。</small>'+ranks(all())}
 function all(){
  let a=new Map()
  for(let meal of state.meals)for(let d of meal.dishes){let id=d.p+':'+d.n
@@ -99,6 +99,76 @@ function init(){
  }
 }
 try{init()}catch{ $('app').textContent='请允许本机存储后重试。' }
+
+let pages=[],reading=false
+function book(){
+ const list=state.recipes||[]
+ $('app').innerHTML=btn('返回我的','go(4)','link')+'<div class=row><h2>我的菜谱</h2>'+btn('＋ 添加菜谱','editRecipe()','cta')+'</div><small>共 '+list.length+' 道 · 仅保存在本机浏览器</small>'+
+ (list.length?list.map((r,i)=>btn((r.images.length?pic({pic:r.images[0]},'thumb'):'<span class=stamp>手记</span>')+'<span style="flex:1;min-width:0"><b>'+e(r.name)+'</b><br><small>'+e([r.author,r.images.length?r.images.length+' 张照片':'文字菜谱',r.date].filter(Boolean).join(' · '))+'</small></span>','readRecipe('+i+')','paper row')).join(''):'<section class="paper cover tape"><h3>第一道想留下的菜</h3><p>拍下家里的手写菜谱，或记下食材和做法。</p>'+btn('记一道菜','editRecipe()','link')+'</section>')
+ scrollTo(0,0)
+}
+function readRecipe(i){
+ const r=state.recipes[i]
+ $('app').innerHTML='<div class=row>'+btn('我的菜谱','book()','link')+btn('编辑','editRecipe('+i+')','link')+'</div><section class="paper cover tape"><h2>'+e(r.name)+'</h2><small>'+e([r.author,r.date].filter(Boolean).join(' · '))+'</small>'+
+ [['食材与用量',r.ingredients],['做法与小窍门',r.steps]].map(([label,value])=>value?'<h3>'+label+'</h3><p style="white-space:pre-wrap">'+e(value)+'</p>':'').join('')+
+ r.images.map(src=>'<img class=listpic alt="菜谱照片" src="'+safe(src)+'">').join('')+'</section>'+btn('删除菜谱','deleteRecipe('+i+')','link wide')
+ scrollTo(0,0)
+}
+function editRecipe(i=-1){
+ const r=state.recipes?.[i]||{name:'',author:'',ingredients:'',steps:'',images:[]}
+ pages=r.images.slice()
+ $('app').innerHTML=btn('取消',i<0?'book()':'readRecipe('+i+')','link')+'<h2>'+(i<0?'添加':'编辑')+'菜谱</h2><form id=recipeForm onsubmit="event.preventDefault();storeRecipe('+i+')">'+
+ '<label>菜名<input required maxlength=80 id=recipeName list=known placeholder="例如，鲅鱼水饺" value="'+e(r.name)+'"></label><datalist id=known>'+[...new Set(all().map(x=>x.n))].map(n=>'<option value="'+e(n)+'"></option>').join('')+'</datalist>'+
+ '<label>谁的拿手菜（选填）<input id=author maxlength=50 list=cooks placeholder="妈妈、姥姥、自己…" value="'+e(r.author)+'"></label><datalist id=cooks>'+state.people.map(n=>'<option value="'+e(n)+'"></option>').join('')+'</datalist>'+
+ '<fieldset><legend>上传菜谱</legend><small>可选照片、截图或 TXT 文本，也可以直接在下方填写。</small><input aria-label="选择菜谱文件" type=file accept="image/*,.txt,text/plain" multiple onchange="importPages(this)"><div id=previews></div></fieldset>'+
+ '<label>食材与用量<textarea id=ingredients rows=3 placeholder="鲅鱼肉 500 克，韭菜 1 把…">'+e(r.ingredients)+'</textarea></label><label>做法与小窍门<textarea id=steps rows=6 placeholder="按顺序写下做法，或粘贴完整菜谱">'+e(r.steps)+'</textarea></label><button class="cta wide">保存菜谱</button></form>'
+ previewPages();scrollTo(0,0)
+}
+function previewPages(){
+ $('previews').innerHTML=pages.map((src,i)=>'<div class=row><img class=preview style="max-width:70%" alt="菜谱第'+(i+1)+'张" src="'+safe(src)+'">'+btn('移除','pages.splice('+i+',1);previewPages()','link')+'</div>').join('')
+}
+async function importPages(input){
+ const files=[...input.files]
+ if(!files.length)return
+ reading=true
+ await withLock(async()=>{
+ for(const file of files){
+ if(/\.txt$/i.test(file.name)){
+ if(file.size>500000)throw Error('文本过大，请选择 500 KB 以内的 TXT 文件')
+ $('steps').value=[$('steps').value,await file.text()].filter(Boolean).join('\n')
+ if(!$('recipeName').value)$('recipeName').value=file.name.slice(0,-4)
+ }else{
+ if(!file.type.startsWith('image/'))throw Error('请选择图片或 TXT 文件')
+ pages.push(await photo(file));previewPages()
+ }
+ }
+ },'正在读取菜谱…')
+ input.value='';reading=false
+}
+async function withLock(fn,label='正在保存到本机…'){
+ const root=$('app'),bar=$('bar')
+ root.inert=bar.inert=true;$('sync').textContent=label
+ try{await fn();$('sync').textContent=''}catch(err){$('sync').textContent=err.message||'操作失败，请重试'}
+ finally{root.inert=bar.inert=false}
+}
+async function changeRecipes(next,done){
+ await withLock(async()=>{
+ const prev=state.recipes;state.recipes=next
+ try{await save()}catch{state.recipes=prev;throw Error('未保存，请检查本机空间或减少图片后重试')}
+ done()
+ })
+}
+async function storeRecipe(i){
+ if(reading)return
+ const [name,author,ingredients,steps]=['recipeName','author','ingredients','steps'].map(x=>$(x).value.trim())
+ if(!name||(!ingredients&&!steps&&!pages.length))return alert('请填写菜名，再添加照片、食材或做法。')
+ const next=(state.recipes||[]).slice(),r={name,author,ingredients,steps,images:pages.slice(),date:today()}
+ if(i<0){next.unshift(r);i=0}else next[i]=r
+ await changeRecipes(next,()=>readRecipe(i))
+}
+async function deleteRecipe(i){
+ if(confirm('删除这份菜谱？已记录的餐食和排名会保留。'))await changeRecipes(state.recipes.filter((_,j)=>j!==i),book)
+}
 </script></html>
 <style>.pic:not(.thumb){aspect-ratio:1}.grid .pic:not(.thumb){aspect-ratio:1}.paper.tape{transform:rotate(-.6deg)}</style>
 <style>.cap h3{font-size:21px}.paper:not(.grid button) .pic:not(.thumb){aspect-ratio:1.48}.pic[style*="url()"]{display:grid;place-items:center;background:#ebe2cd}.pic[style*="url()"]:after{content:'♨';font-size:32px;color:#aa6140}.line{min-width:0}</style>
