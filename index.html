@@ -56,7 +56,7 @@ async function busy(fn){
  try{await fn()}catch{$('sync').textContent='保存失败，请检查网络或换一张照片重试'}finally{root.inert=$('bar').inert=false}
 }
 function finish(){state.meals.sort((a,b)=>b.date.localeCompare(a.date));save();go(0)}
-function profile(){setTimeout(legacy);return '<h2>我的饮食档案</h2><div class=paper>'+state.meals.length+' 顿饭　'+all().length+' 道菜　'+state.people.length+' 位掌勺人</div><small>仅本机保存 · 换浏览器无法同步，清除浏览器数据会丢失</small><div id=legacy></div><button class="paper row" onclick="book()"><span class=stamp>食谱</span><b style="flex:1">我的菜谱</b><small>共 '+(state.recipes||[]).length+' 道</small></button><h2>我的偏好榜</h2><small>初始分 1500，偏好二选一后更新。点菜名回看历次记录。</small>'+ranks(all())}
+function profile(){setTimeout(legacy);return '<h2>我的饮食档案</h2><div class=paper>'+state.meals.length+' 顿饭　'+all().length+' 道菜　'+state.people.length+' 位掌勺人</div><small>仅本机保存 · 换浏览器无法同步，清除浏览器数据会丢失</small><div id=legacy></div><h2>我的菜谱</h2>'+archive()+'<h2>我的偏好榜</h2><small>初始分 1500，偏好二选一后更新。点菜名回看历次记录。</small>'+ranks(all())}
 function all(){
  let a=new Map()
  for(let meal of state.meals)for(let d of meal.dishes){let id=d.p+':'+d.n
@@ -79,13 +79,7 @@ function personSave(i){let n=$('nick').value.trim();if(!n||state.people.some((x,
  if(tab===2){let sels=document.querySelectorAll('select');sels.forEach(s=>s.innerHTML=opts(+s.value));sels[sels.length-1].value=k}else go(1)})}
 function form(){return '<h2>记一餐</h2><form onsubmit="record(event)">'+upload('整桌照片（选填）')+'<div class=row>每道菜分别选人'+btn('＋ 添加人物','addPerson()','link')+'</div><div id=rows></div>'+btn('＋ 再添一道菜','addDish()','link wide')+'<label>日期<input id=day type=date required value="'+today()+'"></label><label>留句话<textarea id=note placeholder="想记住这一餐的什么？"></textarea></label><button class="cta wide">保存这一餐</button></form>'}
 function addDish(){let p=$('rows').lastElementChild?.querySelector('select').value
- $('rows').insertAdjacentHTML('beforeend','<fieldset><label>菜名<input required placeholder="例如，糖醋排骨" maxlength=60></label><label>谁做的<select>'+opts(p===undefined?k:+p)+'</select></label>'+upload('这道菜的照片（选填）')+btn('移除这道菜','if(this.parentNode.parentNode.children.length>1)this.parentNode.remove()','link')+'</fieldset>')}
-function record(ev){ev.preventDefault();let rows=[...document.querySelectorAll('fieldset')],dishes=rows.map(x=>({p:+x.querySelector('select').value,n:x.querySelector('input').value.trim()}))
- if(dishes.some(d=>!d.n)||new Set(dishes.map(d=>d.p+':'+d.n)).size!==dishes.length)return alert('请检查菜名是否为空或重复')
- busy(async()=>{let m={date:$('day').value,note:$('note').value,dishes,pic:await photo(document.querySelector('form input[type=file]').files[0])}
- for(let [i,x] of rows.entries())dishes[i].pic=await photo(x.querySelector('[type=file]').files[0])
- state.meals.unshift(m);state.meals.sort((a,b)=>b.date.localeCompare(a.date));await save();mode=0;k=dishes.every(d=>d.p===dishes[0].p)?dishes[0].p:-1;go(3);start(m)})}
-
+ $('rows').insertAdjacentHTML('beforeend','<fieldset><label>菜名<input required placeholder="例如，糖醋排骨" maxlength=60></label><label>谁做的<select>'+opts(p===undefined?k:+p)+'</select></label>'+upload('这道菜的照片（选填）')+recipeFields()+btn('移除这道菜','if(this.parentNode.parentNode.children.length>1)this.parentNode.remove()','link')+'</fieldset>')}
 function init(){
  const req=indexedDB.open('whatever-pages-v1',1)
  const error=()=>$('app').textContent='请允许浏览器存储，使用普通窗口重新打开。'
@@ -100,74 +94,77 @@ function init(){
 }
 try{init()}catch{ $('app').textContent='请允许本机存储后重试。' }
 
-let pages=[],reading=false
-function book(){
- const list=state.recipes||[]
- $('app').innerHTML=btn('返回我的','go(4)','link')+'<div class=row><h2>我的菜谱</h2>'+btn('＋ 添加菜谱','editRecipe()','cta')+'</div><small>共 '+list.length+' 道 · 仅保存在本机浏览器</small>'+
- (list.length?list.map((r,i)=>btn((r.images.length?pic({pic:r.images[0]},'thumb'):'<span class=stamp>手记</span>')+'<span style="flex:1;min-width:0"><b>'+e(r.name)+'</b><br><small>'+e([r.author,r.images.length?r.images.length+' 张照片':'文字菜谱',r.date].filter(Boolean).join(' · '))+'</small></span>','readRecipe('+i+')','paper row')).join(''):'<section class="paper cover tape"><h3>第一道想留下的菜</h3><p>拍下家里的手写菜谱，或记下食材和做法。</p>'+btn('记一道菜','editRecipe()','link')+'</section>')
- scrollTo(0,0)
+function recipeFields(){
+ return '<details style="border-top:1px dashed #cebea4;padding:10px 0"><summary class=link style="cursor:pointer;padding:6px 0">记录菜谱（选填）</summary><label>食材与用量<textarea class=ingredients rows=3 placeholder="例如，排骨 500 克，冰糖 30 克"></textarea></label><label>做法与小窍门<textarea class=steps rows=4 placeholder="写下做法，或粘贴完整菜谱"></textarea></label><label>上传菜谱照片、截图或 TXT<input class=attachments type=file accept="image/*,.txt,text/plain" multiple onchange="previewFiles(this)"></label><div></div><small>随这一餐保存到「我的菜谱」。不填写时只记这道菜。</small></details>'
 }
-function readRecipe(i){
- const r=state.recipes[i]
- $('app').innerHTML='<div class=row>'+btn('我的菜谱','book()','link')+btn('编辑','editRecipe('+i+')','link')+'</div><section class="paper cover tape"><h2>'+e(r.name)+'</h2><small>'+e([r.author,r.date].filter(Boolean).join(' · '))+'</small>'+
- [['食材与用量',r.ingredients],['做法与小窍门',r.steps]].map(([label,value])=>value?'<h3>'+label+'</h3><p style="white-space:pre-wrap">'+e(value)+'</p>':'').join('')+
- r.images.map(src=>'<img class=listpic alt="菜谱照片" src="'+safe(src)+'">').join('')+'</section>'+btn('删除菜谱','deleteRecipe('+i+')','link wide')
- scrollTo(0,0)
-}
-function editRecipe(i=-1){
- const r=state.recipes?.[i]||{name:'',author:'',ingredients:'',steps:'',images:[]}
- pages=r.images.slice()
- $('app').innerHTML=btn('取消',i<0?'book()':'readRecipe('+i+')','link')+'<h2>'+(i<0?'添加':'编辑')+'菜谱</h2><form id=recipeForm onsubmit="event.preventDefault();storeRecipe('+i+')">'+
- '<label>菜名<input required maxlength=80 id=recipeName list=known placeholder="例如，鲅鱼水饺" value="'+e(r.name)+'"></label><datalist id=known>'+[...new Set(all().map(x=>x.n))].map(n=>'<option value="'+e(n)+'"></option>').join('')+'</datalist>'+
- '<label>谁的拿手菜（选填）<input id=author maxlength=50 list=cooks placeholder="妈妈、姥姥、自己…" value="'+e(r.author)+'"></label><datalist id=cooks>'+state.people.map(n=>'<option value="'+e(n)+'"></option>').join('')+'</datalist>'+
- '<fieldset><legend>上传菜谱</legend><small>可选照片、截图或 TXT 文本，也可以直接在下方填写。</small><input aria-label="选择菜谱文件" type=file accept="image/*,.txt,text/plain" multiple onchange="importPages(this)"><div id=previews></div></fieldset>'+
- '<label>食材与用量<textarea id=ingredients rows=3 placeholder="鲅鱼肉 500 克，韭菜 1 把…">'+e(r.ingredients)+'</textarea></label><label>做法与小窍门<textarea id=steps rows=6 placeholder="按顺序写下做法，或粘贴完整菜谱">'+e(r.steps)+'</textarea></label><button class="cta wide">保存菜谱</button></form>'
- previewPages();scrollTo(0,0)
-}
-function previewPages(){
- $('previews').innerHTML=pages.map((src,i)=>'<div class=row><img class=preview style="max-width:70%" alt="菜谱第'+(i+1)+'张" src="'+safe(src)+'">'+btn('移除','pages.splice('+i+',1);previewPages()','link')+'</div>').join('')
-}
-async function importPages(input){
- const files=[...input.files]
- if(!files.length)return
- reading=true
- await withLock(async()=>{
- for(const file of files){
- if(/\.txt$/i.test(file.name)){
- if(file.size>500000)throw Error('文本过大，请选择 500 KB 以内的 TXT 文件')
- $('steps').value=[$('steps').value,await file.text()].filter(Boolean).join('\n')
- if(!$('recipeName').value)$('recipeName').value=file.name.slice(0,-4)
- }else{
- if(!file.type.startsWith('image/'))throw Error('请选择图片或 TXT 文件')
- pages.push(await photo(file));previewPages()
+function previewFiles(input){
+ const box=input.parentElement.nextElementSibling
+ box.replaceChildren()
+ for(const f of input.files){
+  const el=document.createElement(f.type.startsWith('image/')?'img':'p')
+  if(el.tagName==='IMG'){el.className='preview';el.src=URL.createObjectURL(f);el.onload=()=>URL.revokeObjectURL(el.src)}
+  else el.textContent=f.name
+  box.append(el)
  }
+}
+async function recipeFrom(row,d,date){
+ const ingredients=row.querySelector('.ingredients').value.trim(),images=[]
+ let steps=row.querySelector('.steps').value.trim()
+ for(const f of row.querySelector('.attachments').files){
+  if(/\.txt$/i.test(f.name)){
+   if(f.size>500000)throw Error('文本过大，请选择 500 KB 以内的 TXT 文件')
+   const text=(await f.text()).trim()
+   if(!text)throw Error('菜谱文本为空，请换一个文件')
+   steps=[steps,text].filter(Boolean).join('\n')
+  }else if(f.type.startsWith('image/'))images.push(await photo(f))
+  else throw Error('请选择菜谱图片或 TXT 文件')
  }
- },'正在读取菜谱…')
- input.value='';reading=false
+ if(!ingredients&&!steps&&!images.length)return null
+ return {name:d.n,p:d.p,author:state.people[d.p],date,images,ingredients,steps}
 }
-async function withLock(fn,label='正在保存到本机…'){
- const root=$('app'),bar=$('bar')
- root.inert=bar.inert=true;$('sync').textContent=label
- try{await fn();$('sync').textContent=''}catch(err){$('sync').textContent=err.message||'操作失败，请重试'}
- finally{root.inert=bar.inert=false}
-}
-async function changeRecipes(next,done){
- await withLock(async()=>{
- const prev=state.recipes;state.recipes=next
- try{await save()}catch{state.recipes=prev;throw Error('未保存，请检查本机空间或减少图片后重试')}
- done()
+async function record(ev){
+ ev.preventDefault()
+ const rows=[...$('rows').children], dishes=rows.map(x=>({p:+x.querySelector('select').value,n:x.querySelector('input').value.trim()}))
+ if(dishes.some(d=>!d.n)||new Set(dishes.map(d=>d.p+':'+d.n)).size!==dishes.length)return alert('请检查菜名是否为空或重复')
+ await busy(async()=>{
+  const m={date:$('day').value,note:$('note').value,dishes,pic:await photo(document.querySelector('form input[type=file]').files[0])},added=[]
+  try{
+   for(const [i,row] of rows.entries()){
+    const d=dishes[i]
+    d.pic=await photo(row.querySelector('[type=file]').files[0])
+    const recipe=await recipeFrom(row,d,m.date)
+    if(recipe)added.push(recipe)
+   }
+  }catch(err){$('sync').textContent=err.name==='Error'?err.message:'照片读取失败，请换一张图片重试';return}
+  const prev=state
+  state={...state,meals:[m,...state.meals].sort((a,b)=>b.date.localeCompare(a.date)),recipes:[...added,...(state.recipes||[])]}
+  try{await save()}catch{state=prev;$('sync').textContent='未能保存，请检查本机存储空间后重试';return}
+  mode=0;k=dishes.every(d=>d.p===dishes[0].p)?dishes[0].p:-1;go(3);start(m)
+  if(added.length){$('sync').textContent='已收录 '+added.length+' 份菜谱，可在「我的」查看';setTimeout(()=>{if($('sync').textContent.startsWith('已收录'))$('sync').textContent=''},3000)}
  })
 }
-async function storeRecipe(i){
- if(reading)return
- const [name,author,ingredients,steps]=['recipeName','author','ingredients','steps'].map(x=>$(x).value.trim())
- if(!name||(!ingredients&&!steps&&!pages.length))return alert('请填写菜名，再添加照片、食材或做法。')
- const next=(state.recipes||[]).slice(),r={name,author,ingredients,steps,images:pages.slice(),date:today()}
- if(i<0){next.unshift(r);i=0}else next[i]=r
- await changeRecipes(next,()=>readRecipe(i))
+function groupRecipes(){
+ const groups=new Map()
+ for(const r of [...(state.recipes||[])].sort((a,b)=>b.date.localeCompare(a.date))){
+  const author=state.people[r.p]||r.author||'',key=JSON.stringify([r.name,author])
+  if(!groups.has(key))groups.set(key,{name:r.name,author,versions:[]})
+  groups.get(key).versions.push(r)
+ }
+ return [...groups.values()]
 }
-async function deleteRecipe(i){
- if(confirm('删除这份菜谱？已记录的餐食和排名会保留。'))await changeRecipes(state.recipes.filter((_,j)=>j!==i),book)
+function archive(){
+ const groups=groupRecipes()
+ if(!groups.length)return '<small>在「记一餐」展开「记录菜谱」，保存后就能在这里翻看。</small>'
+ const dishes=all()
+ return groups.map(({name,author,versions},i)=>{
+  const dish=dishes.find(d=>d.n===name&&state.people[d.m.p]===author)
+  return btn((i+1)+pic({pic:dish?.m.pic||versions[0].images[0]},'thumb')+'<div style="flex:1;overflow-wrap:anywhere"><b>'+e(name)+'</b><br><small>'+e([author,versions[0].date].filter(Boolean).join(' · '))+'</small></div><small>'+(versions.length>1?versions.length+' 份':'查看')+'</small>','readRecipe('+i+')','row line')
+ }).join('')
+}
+function readRecipe(i){
+ const {name,author,versions}=groupRecipes()[i]
+ $('app').innerHTML=btn('返回我的','go(4)','link')+'<h2>'+e(name)+'</h2><small>'+e(author)+'</small>'+versions.map((r,j)=>'<section class="paper cover tape"><small>'+e(r.date)+'</small>'+[['食材与用量',r.ingredients],['做法与小窍门',r.steps]].map(([label,v])=>v?'<h3>'+label+'</h3><p style="white-space:pre-wrap">'+e(v)+'</p>':'').join('')+r.images.map(src=>'<img class=listpic alt="菜谱照片" src="'+safe(src)+'">').join('')+'</section>').join('')
+ scrollTo(0,0)
 }
 </script></html>
 <style>.pic:not(.thumb){aspect-ratio:1}.grid .pic:not(.thumb){aspect-ratio:1}.paper.tape{transform:rotate(-.6deg)}</style>
